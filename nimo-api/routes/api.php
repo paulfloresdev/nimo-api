@@ -88,6 +88,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/monthly-sub-budgets/{monthlySubBudget}', [MonthlySubBudgetController::class, 'update']);
     Route::delete('/monthly-sub-budgets/{monthlySubBudget}', [MonthlySubBudgetController::class, 'destroy']);
     Route::get('/monthly-sub-budgets/{monthlySubBudget}/available-transactions', [MonthlySubBudgetController::class, 'availableTransactions']);
+    Route::get('/monthly-sub-budgets/{monthlySubBudget}/transactions', [MonthlySubBudgetController::class, 'linkedTransactions']);
     Route::post('/monthly-sub-budgets/{monthlySubBudget}/transactions', [MonthlySubBudgetController::class, 'attachTransactions']);
     Route::delete('/monthly-sub-budgets/{monthlySubBudget}/transactions/{transaction}', [MonthlySubBudgetController::class, 'detachTransaction']);
     Route::post('/monthly-sub-budgets/{monthlySubBudget}/recalculate', [MonthlySubBudgetController::class, 'recalculate']);

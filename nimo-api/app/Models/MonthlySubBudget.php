@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class MonthlySubBudget extends Model
@@ -39,6 +40,10 @@ class MonthlySubBudget extends Model
         'progress',
     ];
 
+    protected $hidden = [
+        'linked_spent_amount',
+    ];
+
     public function user()
     {
         return $this->belongsTo(User::class);
@@ -69,11 +74,40 @@ class MonthlySubBudget extends Model
         return $this->belongsToMany(Transaction::class, 'monthly_sub_budget_transactions');
     }
 
+    /**
+     * Adds the metrics required by compact sub-budget listings without loading
+     * the complete transaction collection for every budget.
+     */
+    public function scopeWithSummaryMetrics(Builder $query): Builder
+    {
+        return $query
+            ->withCount(['transactions' => fn ($transactions) => $transactions
+                ->whereColumn('transactions.user_id', 'monthly_sub_budgets.user_id')
+                ->whereRaw('(monthly_sub_budgets.adjustment_transaction_id IS NULL OR transactions.id != monthly_sub_budgets.adjustment_transaction_id)')])
+            ->addSelect([
+                'linked_spent_amount' => DB::table('monthly_sub_budget_transactions as links')
+                    ->join('transactions', 'transactions.id', '=', 'links.transaction_id')
+                    ->selectRaw('COALESCE(SUM(ABS(transactions.amount)), 0)')
+                    ->whereColumn('links.monthly_sub_budget_id', 'monthly_sub_budgets.id')
+                    ->whereColumn('transactions.user_id', 'monthly_sub_budgets.user_id')
+                    ->whereRaw('(monthly_sub_budgets.adjustment_transaction_id IS NULL OR transactions.id != monthly_sub_budgets.adjustment_transaction_id)'),
+            ]);
+    }
+
     public function getSpentAmountAttribute(): float
     {
-        return round($this->transactions()
-            ->where('transactions.id', '!=', $this->adjustment_transaction_id)
-            ->sum(DB::raw('ABS(transactions.amount)')), 2);
+        if (array_key_exists('linked_spent_amount', $this->attributes)) {
+            return round((float) $this->attributes['linked_spent_amount'], 2);
+        }
+
+        $transactions = $this->transactions();
+        $transactions->where('transactions.user_id', $this->user_id);
+
+        if ($this->adjustment_transaction_id !== null) {
+            $transactions->where('transactions.id', '!=', $this->adjustment_transaction_id);
+        }
+
+        return round($transactions->sum(DB::raw('ABS(transactions.amount)')), 2);
     }
 
     public function getRemainingAmountAttribute(): float
@@ -109,7 +143,7 @@ class MonthlySubBudget extends Model
     {
         $remaining = max($this->planned_amount - $this->spent_amount, 0);
 
-        if (!$this->adjustmentTransaction) {
+        if (!$this->adjustmentTransaction || $this->adjustmentTransaction->user_id !== $this->user_id) {
             return;
         }
 
